@@ -3,11 +3,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import joblib
 import pandas as pd
+import shap
 from math import radians, cos, sin, asin, sqrt
 import geopandas as gpd
 from shapely.geometry import Point
-import requests
+from groq import Groq
+import logging
 import os
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("ecosphere")
 
 # === Load ML model ===
 model = joblib.load('climate_safe_housing_model.pkl')
@@ -16,14 +21,26 @@ model = joblib.load('climate_safe_housing_model.pkl')
 safe_data = pd.read_csv('safe_zones.csv')
 
 # === Load ocean polygons (Natural Earth shapefile) ===
-oceans = gpd.read_file("ne_10m_ocean.shp")
+oceans = gpd.read_file("Ne_10m_data/ne_10m_ocean.shp")
+
+# === SHAP explainer ===
+# Background is a sample of the real training distribution (safe_zones.csv
+# carries the 'occurrence' feature the model was actually fit on), not
+# synthetic zeros -- that's what LinearExplainer needs to attribute each
+# prediction against.
+_shap_background = safe_data[['latitude', 'longitude', 'occurrence']].sample(
+    n=min(100, len(safe_data)), random_state=0
+)
+explainer = shap.LinearExplainer(model, _shap_background)
 
 # === FastAPI setup ===
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    # Wildcard origin + credentials is both invalid (browsers reject it) and
+    # unneeded -- this API carries no auth/cookies.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -77,7 +94,8 @@ def predict(location: LocationRequest):
             "cri": None,
             "flood_weight": location.flood_weight,
             "heat_weight": location.heat_weight,
-            "drought_weight": location.drought_weight
+            "drought_weight": location.drought_weight,
+            "explanation": None,
         }
 
     flood_val, heat_val, drought_val = get_risks_for_location(location.latitude, location.longitude)
@@ -95,6 +113,16 @@ def predict(location: LocationRequest):
     })
 
     prediction = model.predict(input_data)[0]
+
+    shap_row = explainer.shap_values(input_data)[0]
+    explanation = {
+        "base_value": round(float(explainer.expected_value), 4),
+        "contributions": {
+            "latitude": round(float(shap_row[0]), 4),
+            "longitude": round(float(shap_row[1]), 4),
+            "occurrence": round(float(shap_row[2]), 4),
+        },
+    }
 
     if prediction == 1:
         result = "Safe for Housing ✅"
@@ -119,45 +147,38 @@ def predict(location: LocationRequest):
         "housing_recommendation": result,
         "nearest_safe_locations": nearby_safe,
         "ocean": False,
-        "confidence": 1.0 if prediction == 1 else 0.85
+        "confidence": 1.0 if prediction == 1 else 0.85,
+        "explanation": explanation,
     }
 
 
-# === Vertex AI Chat Integration (Gemini, Explainable AI) ===
-from google.cloud import aiplatform
-from google.oauth2 import service_account
+# === Chat integration -- Groq, OpenAI-compatible endpoint ===
+# Client is built lazily off an env var rather than at import time: the app
+# must boot and /predict must work even when no key is configured.
+_groq_api_key = os.getenv("GROQ_API_KEY")
+groq_client = Groq(api_key=_groq_api_key) if _groq_api_key else None
+GROQ_CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", "llama-3.3-70b-versatile")
 
-# Set up Vertex AI client (ensure service-account.json is present)
-PROJECT_ID = os.getenv("VERTEX_PROJECT_ID", "your-gcp-project-id")
-LOCATION = os.getenv("VERTEX_LOCATION", "us-central1")
-SERVICE_ACCOUNT_FILE = "service-account.json"
-
-credentials = service_account.Credentials.from_service_account_file(
-    SERVICE_ACCOUNT_FILE
-)
-aiplatform.init(project=PROJECT_ID, location=LOCATION, credentials=credentials)
-
-def chat_with_vertex_ai(message: str):
-    # Gemini 1.5 Pro is suitable for explainable AI and chat
-    model = aiplatform.LanguageModel.from_pretrained("gemini-1.5-pro-preview-0409")
-    system_instruction = "You are a helpful, explainable AI assistant for climate safety. Always explain your reasoning."
-    response = model.predict(
-        [
-            {"role": "system", "content": system_instruction},
-            {"role": "user", "content": message}
+def chat_with_groq(message: str) -> str:
+    if groq_client is None:
+        raise RuntimeError("GROQ_API_KEY not set")
+    completion = groq_client.chat.completions.create(
+        model=GROQ_CHAT_MODEL,
+        messages=[
+            {"role": "system", "content": "You are a helpful, explainable AI assistant for climate housing safety. Always explain your reasoning."},
+            {"role": "user", "content": message},
         ],
-        temperature=0.7
+        temperature=0.7,
     )
-    # Vertex AI returns a list of candidates, take the first
-    return response.candidates[0].content if response.candidates else "No response."
+    return completion.choices[0].message.content
 
 
-# === Chat endpoint using Vertex AI ===
+# === Chat endpoint ===
 @app.post("/chat")
 def chat(req: ChatRequest):
     try:
-        reply = chat_with_vertex_ai(req.message)
+        reply = chat_with_groq(req.message)
         return {"reply": reply}
     except Exception as e:
-        print(f"Vertex AI error: {e}")
+        logger.error(f"Groq chat error: {e}")
         return {"reply": "Sorry, something went wrong while generating a response."}
