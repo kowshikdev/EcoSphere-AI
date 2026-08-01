@@ -90,8 +90,9 @@ Follow these instructions to set up and run the project locally.
     ```
 
 4.  **Environment Variables:**
-    * Place your Google Cloud `service-account.json` file in the root directory.
-    * Create a `.env` file if needed for other configuration variables (e.g., API keys).
+    * Copy `.env.example` to `.env`. `GROQ_API_KEY` is optional — `/predict`
+      works without it; `/chat` returns a friendly JSON error instead of
+      crashing if it's unset.
 
 ### Running the Application
 
@@ -100,6 +101,15 @@ Follow these instructions to set up and run the project locally.
     ```bash
     uvicorn app:app --reload
     ```
+
+### Running Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests/
+```
+
+CI (GitHub Actions) runs this suite on every push and PR to `main`.
 
 2.  **Start the Frontend Development Server:**
     * In a new terminal, navigate to the `climate-smart-frontend` directory.

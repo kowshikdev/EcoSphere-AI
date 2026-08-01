@@ -1,6 +1,6 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import joblib
 import pandas as pd
 import shap
@@ -8,6 +8,9 @@ from math import radians, cos, sin, asin, sqrt
 import geopandas as gpd
 from shapely.geometry import Point
 from groq import Groq
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 import logging
 import os
 
@@ -45,16 +48,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# === Rate limiting ===
+# /chat is an unauthenticated proxy onto a paid Groq key -- without a limit,
+# any caller can run the API's quota to zero. Per-IP, in-memory; fine for a
+# single-instance demo deployment, not for a horizontally-scaled one.
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 # === Request models ===
 class LocationRequest(BaseModel):
-    latitude: float
-    longitude: float
-    flood_weight: float = 0.4
-    heat_weight: float = 0.3
-    drought_weight: float = 0.3
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    flood_weight: float = Field(default=0.4, ge=0, le=1)
+    heat_weight: float = Field(default=0.3, ge=0, le=1)
+    drought_weight: float = Field(default=0.3, ge=0, le=1)
 
 class ChatRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=2000)
 
 # === Haversine formula ===
 def haversine(lat1, lon1, lat2, lon2):
@@ -79,7 +90,8 @@ def get_risks_for_location(lat, lon):
 
 # === Main prediction route ===
 @app.post("/predict")
-def predict(location: LocationRequest):
+@limiter.limit("30/minute")
+def predict(request: Request, location: LocationRequest):
     if is_point_in_ocean(location.latitude, location.longitude):
         return {
             "latitude": location.latitude,
@@ -129,9 +141,12 @@ def predict(location: LocationRequest):
         nearby_safe = []
     else:
         result = "Risky Zone ❌"
-        safe_data['distance_km'] = safe_data.apply(lambda row: haversine(
+        # Compute distances on a copy -- writing distance_km onto the shared
+        # global safe_data on every request is a race under concurrent
+        # requests (FastAPI runs sync routes in a threadpool).
+        distances = safe_data.apply(lambda row: haversine(
             location.latitude, location.longitude, row['latitude'], row['longitude']), axis=1)
-        nearest = safe_data.sort_values('distance_km').head(3)
+        nearest = safe_data.assign(distance_km=distances).sort_values('distance_km').head(3)
         nearby_safe = nearest[['latitude', 'longitude', 'distance_km']].to_dict(orient='records')
 
     return {
@@ -175,7 +190,8 @@ def chat_with_groq(message: str) -> str:
 
 # === Chat endpoint ===
 @app.post("/chat")
-def chat(req: ChatRequest):
+@limiter.limit("10/minute")
+def chat(request: Request, req: ChatRequest):
     try:
         reply = chat_with_groq(req.message)
         return {"reply": reply}
