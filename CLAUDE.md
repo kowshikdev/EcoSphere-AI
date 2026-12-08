@@ -2,80 +2,57 @@
 
 ## What this is
 
-Explainable AI for climate-smart housing: scores housing safety against
-climate hazards (flood, heatwave, drought) with SHAP explanations and safe-zone
-recommendations.
+Explainable AI for climate-smart housing: scores housing safety against climate hazards
+(flood, heat, drought) with SHAP explanations and safe-zone recommendations.
 
-Accepted at CIS 2025 (6th Congress on Intelligent Systems) and published in
-Springer LNNS (SCOPUS-indexed).
+Accepted at CIS 2025 (6th Congress on Intelligent Systems), published in Springer LNNS
+(SCOPUS-indexed). **The paper is the primary artifact; this repo is a demo backend.** The
+README describes only what is here (FastAPI service, no frontend, no cloud infra).
 
-## ⚠️ Reality check before you start
+## Stack
 
-**The README describes a system this repo does not contain.** It claims Vertex
-AI, BigQuery, Cloud Run, Google Earth Engine, a Next.js frontend, and a Gemini
-chatbot. What is actually here:
+FastAPI · geopandas / shapely / pyproj / fiona / rtree · scipy (`cKDTree` hazard lookup) ·
+joblib + scikit-learn `.pkl` (a `LogisticRegression`, features `latitude, longitude,
+occurrence`) · shap (`LinearExplainer`) · groq (`/chat`) · slowapi (per-IP limits).
 
-- `app.py` — ~150 lines of Python, the entire backend
-- `climate_safe_housing_model.pkl` — a pre-trained **scikit-learn
-  `LogisticRegression`** (not XGBoost, despite both the README and this file's
-  earlier version claiming it — confirmed by loading the pickle directly), no
-  training code
-- `Ne_10m_data/` — Natural Earth shapefiles
-- `safe_zones.csv`, `safe_zones_landonly.csv`
-- `package.json` with no frontend source
+## Layout
 
-There is no cloud infrastructure, no training pipeline, no frontend, and no
-chatbot in this repository. **The paper is the asset here; the code is a demo.**
-
-## Stack (as actually present)
-
-FastAPI · geopandas / shapely / pyproj / fiona / rtree · joblib + scikit-learn
-`.pkl` · shap (real `LinearExplainer` on `/predict`) · groq (chat endpoint,
-replaced a Vertex AI/Gemini integration that required a GCP service account
-nobody had and called a Vertex API shape that doesn't exist) · slowapi
-(per-IP rate limiting on `/predict`, `/chat`)
+- `app.py` — `/predict`, `/chat`
+- `hazards.py` — loads `data/hazard_grid.csv`, nearest-cell lookup (60 km cutoff), `compute_cri`
+- `scripts/export_hazard_grid.py` — Earth Engine export (JRC GSW, MODIS MOD11A2, SPEIbase). **Never run against live EE yet.**
+- `scripts/build_hazard_grid.py` — raw values → [0, 1] grid (robust min-max)
+- `data/README.md` — provenance; `data/hazard_grid.csv` is not committed yet
+- `tests/conftest.py` — writes a **synthetic** grid to a temp dir for tests only
 
 ## Running
 
 ```bash
-pip install -r requirements-dev.txt   # or requirements.txt for runtime-only
+pip install -r requirements-dev.txt
+pytest tests/          # no network / EE needed
 uvicorn app:app --reload
-pytest tests/                          # 9 smoke tests, no external calls
 ```
 
-Geospatial deps (`fiona`, `rtree`, `pyproj`, `geopandas==0.14.4`) are the usual
-install pain — on Windows expect to need wheels or conda; CI runs Ubuntu where
-plain pip wheels work. `/chat` degrades to a friendly JSON error (not a crash)
-if `GROQ_API_KEY` isn't set (see `.env.example`); `/predict` needs no key at
-all. CI (`.github/workflows/ci.yml`) runs the test suite on push/PR to `main`.
+`/predict` returns 503 if `data/hazard_grid.csv` is missing (deliberate: no fake fallback)
+and 404 if no grid cell is within 60 km. `/chat` degrades to a friendly JSON error without
+`GROQ_API_KEY`. Geospatial deps are the usual Windows install pain; CI runs Ubuntu.
 
-## Known issues
+## Open work (in priority order)
 
-- No training code — the `.pkl` cannot be reproduced or retrained from this repo.
-- **Train/serve feature-scale mismatch on `occurrence`.** `safe_zones.csv`
-  (presumably close to what the model was trained on) has `occurrence`
-  ranging roughly -52 to 0.4, mean -8.5. But `/predict` feeds the model a live
-  `occurrence` computed as a weighted sum of three values each in `[0, 1)` —
-  always near the extreme positive edge of what the model has ever seen.
-  Confirmed via the SHAP explanation: the `occurrence` contribution dwarfs
-  `latitude`/`longitude` and swings the score by roughly the entire base
-  value, for what should be a small-magnitude feature. This means live
-  predictions may carry little real signal even though the model itself is
-  legitimate — the gap is in what's fed to it, not the model. No training
-  code exists to confirm what `occurrence` was actually supposed to encode.
-  Not fixed — needs a decision from whoever has (or can reconstruct) the
-  original training pipeline.
-- Rate limits (`30/min` on `/predict`, `10/min` on `/chat`) are in-memory and
-  per-process — reset on restart, and don't share state across instances if
-  this is ever scaled horizontally. Fine for the current single-instance demo.
-- Deps pinned to mid-2024 except `shap`/`groq`/`scikit-learn`/`slowapi`,
-  pinned when added.
-- Only a handful of commits, all from mid-2025.
+1. **Generate the real hazard grid** — needs an Earth Engine-authorised GCP project; run the
+   two scripts in `data/README.md`, record export date/versions there.
+2. **Training pipeline + `occurrence` mismatch (coupled).** The `.pkl` was fit on `occurrence`
+   ≈ -52…0.4 (mean -8.5, from `safe_zones.csv`), but `/predict` feeds it the CRI in [0, 1].
+   Real hazard data does not fix this by itself: the model must be retrained on the feature
+   the API serves. Blocked on: how the paper defined the safe/risky **label** (`safe_zones.csv`
+   has only coordinates + `occurrence`; the model predicts "safe" for ~99.97% of its rows,
+   so it is the positive class only), and what `occurrence` originally encoded. Do not invent a
+   label rule from CRI — that would be circular and not match the paper.
+3. Paper title + DOI into the README citation (TODO comment there).
+4. Screenshots of real outputs once 1–2 are done. `Results.png`/`User.png` show a UI that is
+   not in this repo and values from the old fake formula; they are unreferenced.
 
-## If you're scaling this
+## Other known issues
 
-This is effectively a rewrite, not an enhancement. The valuable parts to carry
-forward are the published methodology and the hazard-scoring approach. Rebuilding
-would mean: recover or rewrite the training pipeline, make the model reproducible,
-then decide whether the cloud architecture in the README is worth actually
-building. Don't leave the README claiming infrastructure that isn't here.
+- Rate limits are in-memory, per process.
+- Deps pinned to mid-2024 except `shap`/`groq`/`scikit-learn`/`slowapi`. The `.pkl` was
+  pickled under scikit-learn 1.5.2 (newer versions warn on load).

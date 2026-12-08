@@ -65,3 +65,27 @@ def test_chat_without_key_degrades_not_crashes():
 def test_chat_rejects_empty_message():
     r = client.post("/chat", json={"message": ""})
     assert r.status_code == 422
+
+
+def test_predict_returns_grid_values_not_formula():
+    # Risks must come from the hazard grid lookup.
+    h = app_module.hazard_grid.lookup(19.07, 72.87)
+    body = client.post("/predict", json={"latitude": 19.07, "longitude": 72.87}).json()
+    assert body["flood_risk"] == round(h.flood, 2)
+    assert body["heat_risk"] == round(h.heat, 2)
+    assert body["drought_risk"] == round(h.drought, 2)
+
+
+def test_predict_503_when_grid_missing(monkeypatch):
+    monkeypatch.setattr(app_module, "hazard_grid", None)
+    r = client.post("/predict", json={"latitude": 19.07, "longitude": 72.87})
+    assert r.status_code == 503
+
+
+def test_predict_404_when_no_cell_in_range(monkeypatch):
+    class Empty:
+        def lookup(self, lat, lon):
+            return None
+    monkeypatch.setattr(app_module, "hazard_grid", Empty())
+    r = client.post("/predict", json={"latitude": 19.07, "longitude": 72.87})
+    assert r.status_code == 404
