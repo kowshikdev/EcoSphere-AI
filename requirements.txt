@@ -17,6 +17,7 @@ fiona==1.9.6
 rtree==1.2.0
 
 scikit-learn==1.5.2
+scipy>=1.10  # hazards.py cKDTree (also a scikit-learn dependency)
 shap==0.45.1
 groq==0.9.0
 slowapi==0.1.10

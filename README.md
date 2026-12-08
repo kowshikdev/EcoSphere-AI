@@ -1,154 +1,128 @@
 # EcoSphere AI: Explainable AI for Climate-Smart Housing
 
 [![Conference](https://img.shields.io/badge/CIS%202025-Accepted-brightgreen)](https://scrs.in/conference/cis2025)
+[![CI](https://github.com/kowshikdev/EcoSphere-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/kowshikdev/EcoSphere-AI/actions/workflows/ci.yml)
 
-EcoSphere AI is an advanced, end-to-end system designed to evaluate global housing safety risks associated with climate change-induced hazards like **floods, heatwaves, and droughts**. It provides real-time, actionable insights for urban planners, policymakers, and individuals, contributing to the development of safer, more resilient communities.
+A small FastAPI service that scores a location's housing safety against climate hazards
+(**flood, heat, drought**), explains the score with SHAP, and suggests nearby safe zones.
 
-This project has been accepted for presentation at the **6th Congress on Intelligent Systems (CIS 2025)** and for publication in the SCOPUS-indexed Springer Book Series, 'Lecture Notes in Networks and Systems'.
+This repository is the **demo backend** that accompanies the paper below. It is not the full
+system described in the paper: there is no frontend, no cloud deployment, and the model
+training pipeline is not included (see [Limitations](#limitations)).
 
-***
+## Citation
 
-## 📸 Screenshots
+Accepted at the **6th Congress on Intelligent Systems (CIS 2025)**; published in Springer
+*Lecture Notes in Networks and Systems* (SCOPUS-indexed).
 
-Here's a glimpse of the EcoSphere AI user interface.
+<!-- TODO(author): add exact paper title, page range, and DOI here, then fill in the BibTeX below.
 
-| Main Interface | Analysis Results |
-| :---: | :---: |
-| ![Main user interface for EcoSphere AI](User.png) | ![Analysis results showing risk scores and trends](Results.png) |
+```bibtex
+@inproceedings{padala2025ecosphere,
+  author    = {Padala, Kowshik and Thota, Rahul and P, Teja Sai Sathwik and B, Dhanush and J, Divya Udayan},
+  title     = {<exact title>},
+  booktitle = {Proceedings of the 6th Congress on Intelligent Systems (CIS 2025)},
+  series    = {Lecture Notes in Networks and Systems},
+  publisher = {Springer},
+  year      = {2025},
+  doi       = {<doi>}
+}
+```
+-->
 
-***
+## What it does
 
-## ✨ Key Features
+`POST /predict` with a latitude/longitude and optional hazard weights:
 
-* **Multi-Hazard Risk Assessment:** Evaluates housing safety against floods, heatwaves, and droughts on a global scale.
-* **High-Accuracy Predictions:** Utilizes an optimized **XGBoost** classifier that achieves a high predictive accuracy with an Area Under the Curve (AUC) of 0.92.
-* **Explainable AI (XAI):** Integrates **SHAP** (SHapley Additive exPlanations) to provide transparent, feature-level explanations for each prediction, enhancing user trust.
-* **Interactive Web Interface:** A modern frontend built with **Next.js** allows users to get instant risk assessments by searching for an address, using geolocation, or clicking on an interactive map.
-* **Safe Zone Recommendations:** Identifies and suggests the nearest safe locations based on the risk analysis.
-* **Conversational AI Assistant:** Features an integrated chatbot powered by **Gemini** to provide user-friendly decision support and answer questions.
-* **Scalable Cloud Architecture:** Fully deployed on **Google Cloud** (Vertex AI, BigQuery, Cloud Run) for real-time, scalable inference and robust data processing.
+1. Rejects out-of-range input (422) and short-circuits points in the ocean
+   (Natural Earth 10m ocean polygons).
+2. Looks up flood, heat and drought risk scores (each in [0, 1]) for the nearest 0.5° cell of a
+   precomputed hazard grid built from Google Earth Engine datasets
+   (see [data/README.md](data/README.md)).
+3. Combines them into a weighted Climate Risk Index (CRI).
+4. Classifies the location as safe / risky with a scikit-learn `LogisticRegression`.
+5. Returns SHAP (`LinearExplainer`) feature contributions for that prediction.
+6. For risky locations, returns the 3 nearest safe zones from `safe_zones.csv` (haversine distance).
 
-***
+`POST /chat` is a thin proxy to a Groq-hosted LLM (default `llama-3.3-70b-versatile`) with a
+climate-housing system prompt. It is optional and needs `GROQ_API_KEY`.
 
-## 🏗️ System Architecture
+Both endpoints are per-IP rate limited (`slowapi`: 30/min `/predict`, 10/min `/chat`;
+in-memory, single-process).
 
-The system is designed as a modular, cloud-native pipeline that ensures scalability, transparency, and responsiveness.
+## Stack
 
-1.  **Data Ingestion & Processing:** Geospatial data for flood, heat, and drought risks are acquired from sources like JRC Global Surface Water and MODIS via **Google Earth Engine**. The data is processed and stored in **Google BigQuery**.
-2.  **AI/ML Inference:** The user submits a location from the Next.js frontend. The request is handled by a **FastAPI** backend, which sends the feature vector to a managed **XGBoost** model endpoint on **Google Vertex AI** for real-time prediction.
-3.  **Explainability & Response:** For each prediction, the backend computes **SHAP** values to explain the contribution of each risk factor. The prediction, explanation, risk scores, and safe zone suggestions are returned to the user interface.
+FastAPI · scikit-learn · SHAP · geopandas / shapely · SciPy (nearest-cell lookup) · Groq · slowapi
 
-***
+Hazard data (offline, via Google Earth Engine): JRC Global Surface Water, MODIS MOD11A2 land
+surface temperature, SPEIbase.
 
-## 💻 Technology Stack
-
-| Category | Technologies |
-| :--- | :--- |
-| **Frontend** | Next.js, Tailwind CSS, Folium, Leaflet.js |
-| **Backend** | Python, FastAPI |
-| **AI/ML** | Scikit-learn, XGBoost, SHAP |
-| **Cloud & DevOps** | Google Cloud Platform (Vertex AI, BigQuery, Cloud Run, Google Earth Engine), Docker |
-| **Database & Storage** | Google BigQuery, Google Cloud Storage |
-
-***
-
-## 🚀 Getting Started
-
-Follow these instructions to set up and run the project locally.
-
-### Prerequisites
-
-* Python 3.9+
-* Node.js and npm
-* Google Cloud Platform account and a configured service account JSON file (`service-account.json`).
-
-### Installation & Setup
-
-1.  **Clone the repository:**
-    ```bash
-    git clone [https://github.com/your-username/climate-smart-housing.git](https://github.com/your-username/climate-smart-housing.git)
-    cd climate-smart-housing
-    ```
-
-2.  **Setup the Backend:**
-    ```bash
-    # Create and activate a virtual environment
-    python -m venv venv
-    source venv/bin/activate  # On Windows, use `venv\Scripts\activate`
-
-    # Install Python dependencies
-    pip install -r requirements.txt
-    ```
-
-3.  **Setup the Frontend:**
-    ```bash
-    # Navigate to the frontend directory
-    cd climate-smart-frontend
-
-    # Install Node.js dependencies
-    npm install
-    ```
-
-4.  **Environment Variables:**
-    * Copy `.env.example` to `.env`. `GROQ_API_KEY` is optional — `/predict`
-      works without it; `/chat` returns a friendly JSON error instead of
-      crashing if it's unset.
-
-### Running the Application
-
-1.  **Start the Backend Server:**
-    * From the root directory, run the FastAPI application.
-    ```bash
-    uvicorn app:app --reload
-    ```
-
-### Running Tests
+## Getting started
 
 ```bash
-pip install -r requirements-dev.txt
-pytest tests/
+pip install -r requirements-dev.txt     # requirements.txt for runtime only
 ```
 
-CI (GitHub Actions) runs this suite on every push and PR to `main`.
+Geospatial dependencies (`fiona`, `rtree`, `pyproj`, `geopandas`) can be painful on Windows;
+use prebuilt wheels or conda. CI runs on Ubuntu with plain pip.
 
-2.  **Start the Frontend Development Server:**
-    * In a new terminal, navigate to the `climate-smart-frontend` directory.
-    ```bash
-    npm run dev
-    ```
-    * Open your browser and navigate to `http://localhost:3000`.
+**Generate the hazard grid first.** `/predict` returns `503` until `data/hazard_grid.csv`
+exists, by design: the API never falls back to made-up risk values. See
+[data/README.md](data/README.md) for the two-step build (needs an Earth Engine account).
 
-***
-
-## 📁 File Structure
-
-Here is an overview of the key files in the project repository:
+```bash
+cp .env.example .env     # optional: GROQ_API_KEY for /chat
+uvicorn app:app --reload
+pytest tests/            # no network or Earth Engine needed (tests use a synthetic grid)
 ```
-.
-├── climate-smart-frontend/ # Next.js frontend application
-├── Ne_10m_data/          # Geospatial data files
-├── app.py                # Main FastAPI backend application
-├── climate_safe_housing_model.pkl # Pre-trained XGBoost model file
-├── package.json          # Node.js project configuration
-├── requirements.txt      # Python dependencies
-├── safe_zones_landonly.csv # CSV file with safe zone coordinates
+
+Example:
+
+```bash
+curl -X POST localhost:8000/predict -H 'content-type: application/json' \
+  -d '{"latitude": 19.07, "longitude": 72.87, "flood_weight": 0.4, "heat_weight": 0.3, "drought_weight": 0.3}'
 ```
-***
 
-## ✍️ Authors
+## Repository layout
 
-This project was developed by:
+```
+app.py                          FastAPI app (/predict, /chat)
+hazards.py                      hazard-grid loader, nearest-cell lookup, CRI
+scripts/export_hazard_grid.py   Earth Engine export of raw hazard values
+scripts/build_hazard_grid.py    normalise raw values to the [0, 1] grid
+data/README.md                  hazard data provenance
+climate_safe_housing_model.pkl  pre-trained scikit-learn LogisticRegression
+safe_zones*.csv                 candidate safe-zone coordinates
+Ne_10m_data/                    Natural Earth ocean polygons
+tests/                          pytest suite
+```
 
-* **Kowshik Padala**
-* **Rahul Thota**
-* **Teja Sai Sathwik P**
-* **Dhanush B**
-* **Divya. Udayan J***
+## Limitations
 
-From the Department of Computer Science and Engineering, Amrita Vishwa Vidyapeetham, Amritapuri, India.
+- **The model is a scikit-learn `LogisticRegression` on `(latitude, longitude, occurrence)`.**
+  The training code for `climate_safe_housing_model.pkl` is not in this repo, so the model
+  cannot be reproduced here and no accuracy/AUC figure is claimed. Results reported in the
+  paper are not reproduced by this repository.
+- **Known feature-scale mismatch.** The model's third input, `occurrence`, was fit on values
+  ranging roughly -52 to 0.4 (see `safe_zones.csv`), whereas the API feeds it the CRI, which
+  lies in [0, 1]. Predictions and SHAP attributions should therefore be treated as a demo of
+  the pipeline, not as calibrated risk estimates. Fixing this requires retraining on the same
+  features the API serves.
+- **Flood risk is a proxy** (historical surface-water frequency), not a hydrological flood model.
+- Grid resolution is 0.5° (~55 km); it cannot distinguish neighbourhoods.
+- Hazard normalisation and averaging windows are choices made in this repo, documented in
+  `scripts/build_hazard_grid.py` and `data/README.md`.
+- The Earth Engine export script has not yet been run end-to-end; the committed tests cover
+  the grid lookup, normalisation and API using a synthetic test grid only.
+- No frontend is included. Earlier screenshots of a UI are not shown because that UI is not
+  part of this repository.
+- Rate limits are in-memory and per process.
 
-***
+## Authors
 
-## 📜 License
+Kowshik Padala, Rahul Thota, Teja Sai Sathwik P, Dhanush B, Divya Udayan J.
+Department of Computer Science and Engineering, Amrita Vishwa Vidyapeetham, Amritapuri, India.
 
-This project is licensed under the MIT License. See the `LICENSE` file for more details.
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import joblib
@@ -8,6 +8,7 @@ from math import radians, cos, sin, asin, sqrt
 import geopandas as gpd
 from shapely.geometry import Point
 from groq import Groq
+from hazards import compute_cri, load_grid
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
@@ -22,6 +23,12 @@ model = joblib.load('climate_safe_housing_model.pkl')
 
 # === Load safe zones data ===
 safe_data = pd.read_csv('safe_zones.csv')
+
+# === Load hazard grid (real data; no synthetic fallback) ===
+# None if data/hazard_grid.csv hasn't been generated -- /predict then returns 503.
+hazard_grid = load_grid()
+if hazard_grid is None:
+    logger.warning("Hazard grid not found; /predict will return 503. See data/README.md.")
 
 # === Load ocean polygons (Natural Earth shapefile) ===
 oceans = gpd.read_file("Ne_10m_data/ne_10m_ocean.shp")
@@ -81,17 +88,13 @@ def is_point_in_ocean(lat, lon):
     point = Point(lon, lat)
     return oceans.contains(point).any()
 
-# === Climate risk generator ===
-def get_risks_for_location(lat, lon):
-    flood = round(((abs(lat) * 0.73 + abs(lon) * 0.21) % 1), 2)
-    heat = round(((abs(lat) * 0.31 + abs(lon) * 0.47) % 1), 2)
-    drought = round(((abs(lat) * 0.13 + abs(lon) * 0.59) % 1), 2)
-    return flood, heat, drought
-
 # === Main prediction route ===
 @app.post("/predict")
 @limiter.limit("30/minute")
 def predict(request: Request, location: LocationRequest):
+    if hazard_grid is None:
+        raise HTTPException(status_code=503, detail="Hazard data not installed (data/hazard_grid.csv missing).")
+
     if is_point_in_ocean(location.latitude, location.longitude):
         return {
             "latitude": location.latitude,
@@ -110,13 +113,13 @@ def predict(request: Request, location: LocationRequest):
             "explanation": None,
         }
 
-    flood_val, heat_val, drought_val = get_risks_for_location(location.latitude, location.longitude)
+    hazards = hazard_grid.lookup(location.latitude, location.longitude)
+    if hazards is None:
+        raise HTTPException(status_code=404, detail="No hazard data within range of this location.")
+    flood_val, heat_val, drought_val = round(hazards.flood, 2), round(hazards.heat, 2), round(hazards.drought, 2)
 
-    cri = (
-        location.flood_weight * flood_val +
-        location.heat_weight * heat_val +
-        location.drought_weight * drought_val
-    )
+    cri = compute_cri(hazards.flood, hazards.heat, hazards.drought,
+                      location.flood_weight, location.heat_weight, location.drought_weight)
 
     input_data = pd.DataFrame({
         'latitude': [location.latitude],
