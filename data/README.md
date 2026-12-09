@@ -24,6 +24,19 @@ each hazard a risk score in [0, 1], higher = riskier).
 
 Normalisation to [0, 1]: see the docstring of `scripts/build_hazard_grid.py`.
 
+## Data licences and attribution
+
+The MIT licence of this repository covers the code only. The datasets keep their own terms:
+
+| Dataset | Licence / terms | Attribution |
+| --- | --- | --- |
+| JRC Global Surface Water | Free to use with attribution (EC JRC / Copernicus) | Pekel, J.-F., Cottam, A., Gorelick, N., Belward, A. S. (2016). High-resolution mapping of global surface water and its long-term changes. *Nature* 540, 418–422. Source: EC JRC/Google. |
+| MODIS MOD11A2 v061 | NASA EOSDIS open data, no restrictions | Wan, Z., Hook, S., Hulley, G. (2021). MODIS/Terra LST/E 8-Day L3 Global 1km SIN Grid V061. NASA LP DAAC. |
+| SPEIbase v2.10 | CC BY 4.0 (as listed in the Earth Engine catalog; confirm on the DIGITAL.CSIC record) | Beguería, S., Vicente-Serrano, S. M., et al. SPEIbase v2.10, DIGITAL.CSIC. |
+| Natural Earth (`Ne_10m_data/`) | Public domain | Made with Natural Earth. |
+
+If `hazard_grid.csv` is ever committed, keep this attribution table with it.
+
 ## Known caveats
 
 - Flood risk here is a **proxy**: historical surface-water frequency, not modelled flood hazard
