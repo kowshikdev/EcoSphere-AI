@@ -5,8 +5,8 @@
 Explainable AI for climate-smart housing: scores housing safety against climate hazards
 (flood, heat, drought) with SHAP explanations and safe-zone recommendations.
 
-Accepted at CIS 2025 (6th Congress on Intelligent Systems), published in Springer LNNS
-(SCOPUS-indexed). **The paper is the primary artifact; this repo is a demo backend.** The
+Published at CIS 2025 (6th Congress on Intelligent Systems), Springer LNNS vol. 1825,
+pp. 230–243, doi:10.1007/978-3-032-18132-9_17 (SCOPUS-indexed). **The paper is the primary artifact; this repo is a demo backend.** The
 README describes only what is here (FastAPI service, no frontend, no cloud infra).
 
 ## Stack
@@ -47,7 +47,7 @@ and 404 if no grid cell is within 60 km. `/chat` degrades to a friendly JSON err
    has only coordinates + `occurrence`; the model predicts "safe" for ~99.97% of its rows,
    so it is the positive class only), and what `occurrence` originally encoded. Do not invent a
    label rule from CRI — that would be circular and not match the paper.
-3. Paper title + DOI into the README citation (TODO comment there).
+3. ~~Paper title + DOI into the README citation~~ done (LNNS vol. 1825, doi:10.1007/978-3-032-18132-9_17).
 4. Screenshots of real outputs once 1–2 are done. `Results.png`/`User.png` show a UI that is
    not in this repo and values from the old fake formula; they are unreferenced.
 

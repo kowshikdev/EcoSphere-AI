@@ -1,6 +1,7 @@
 # EcoSphere AI: Explainable AI for Climate-Smart Housing
 
-[![Conference](https://img.shields.io/badge/CIS%202025-Accepted-brightgreen)](https://scrs.in/conference/cis2025)
+[![Published](https://img.shields.io/badge/CIS%202025-Springer%20LNNS%20vol.%201825-brightgreen)](https://doi.org/10.1007/978-3-032-18132-9_17)
+[![DOI](https://img.shields.io/badge/DOI-10.1007%2F978--3--032--18132--9__17-blue)](https://doi.org/10.1007/978-3-032-18132-9_17)
 [![CI](https://github.com/kowshikdev/EcoSphere-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/kowshikdev/EcoSphere-AI/actions/workflows/ci.yml)
 
 A small FastAPI service that scores a location's housing safety against climate hazards
@@ -12,23 +13,29 @@ training pipeline is not included (see [Limitations](#limitations)).
 
 ## Citation
 
-Accepted at the **6th Congress on Intelligent Systems (CIS 2025)**; published in Springer
-*Lecture Notes in Networks and Systems* (SCOPUS-indexed).
-
-<!-- TODO(author): add exact paper title, page range, and DOI here, then fill in the BibTeX below.
+K. Padala, R. Thota, P. T. S. Sathwik, B. Dhanush, J. Divya Udayan.
+**"Explainable AI for Climate-Smart Housing: A Multi-hazard Recommendation System Using XGBoost
+and Cloud Technologies."** In *CIS 2025*, Springer *Lecture Notes in Networks and Systems*,
+vol. 1825, pp. 230–243. Published online 1 May 2026.
+doi:[10.1007/978-3-032-18132-9_17](https://doi.org/10.1007/978-3-032-18132-9_17)
 
 ```bibtex
-@inproceedings{padala2025ecosphere,
-  author    = {Padala, Kowshik and Thota, Rahul and P, Teja Sai Sathwik and B, Dhanush and J, Divya Udayan},
-  title     = {<exact title>},
+@inproceedings{padala2026ecosphere,
+  author    = {Padala, Kowshik and Thota, R. and Sathwik, P. T. S. and Dhanush, B. and Divya Udayan, J.},
+  title     = {Explainable AI for Climate-Smart Housing: A Multi-hazard Recommendation System Using XGBoost and Cloud Technologies},
   booktitle = {Proceedings of the 6th Congress on Intelligent Systems (CIS 2025)},
   series    = {Lecture Notes in Networks and Systems},
+  volume    = {1825},
+  pages     = {230--243},
   publisher = {Springer},
-  year      = {2025},
-  doi       = {<doi>}
+  year      = {2026},
+  doi       = {10.1007/978-3-032-18132-9_17}
 }
 ```
--->
+
+**Paper vs. this repo.** The paper's recommender uses XGBoost; the pickled model in this demo
+is a scikit-learn `LogisticRegression` (see [Limitations](#limitations)). The numbers reported
+in the paper come from the paper's pipeline, not from this repository.
 
 ## What it does
 
